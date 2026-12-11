@@ -20,6 +20,31 @@ function hideLoading() {
   document.getElementById('global-loading').style.display = 'none';
 }
 
+// 結果カードの株価をリアルタイム更新
+async function updateCardPrice(code) {
+  const realtimePrice = await fetchRealtimePrice(code);
+  if (!realtimePrice || !realtimePrice.price) return;
+
+  // allDataを更新
+  const company = allData.find(c => c.code === code);
+  if (company) {
+    company.priceData = {
+      price: realtimePrice.price,
+      date: realtimePrice.date || new Date().toISOString().split('T')[0]
+    };
+    const shares = realtimePrice.shares || company.financials.shares_issued;
+    company.marketCap = shares ? realtimePrice.price * shares : company.marketCap;
+  }
+
+  // カードの表示を更新
+  const card = document.querySelector(`[data-code="${code}"]`);
+  if (!card) return;
+  const priceEl = card.querySelector('.realtime-price');
+  if (priceEl) {
+    priceEl.textContent = `${realtimePrice.price.toLocaleString()} 円（${realtimePrice.date}）`;
+  }
+}
+
 // リアルタイム株価取得（ローカルAPIサーバー経由）
 async function fetchRealtimePrice(code) {
   try {
@@ -51,7 +76,7 @@ Promise.all([
   allData = fundamentals.companies.map(company => {
     const priceData = prices[company.code];
     const shares = company.financials.shares_issued;
-    const marketCap = (priceData && shares) ? priceData.price * shares : null;
+    const marketCap = (priceData && shares) ? priceData.price * (shares - (company.financials.treasury_shares || 0)) : null;
     const f = company.financials;
     const per = (marketCap && f.net_income && f.net_income > 0) ? marketCap / f.net_income : null;
     const pbr = (marketCap && f.equity) ? marketCap / f.equity : null;
@@ -1057,11 +1082,12 @@ const sorted = [...displayData].sort((a, b) => {
     const inPf = Object.values(portfolios).some(pf => pf.codes.includes(company.code));
     const card = document.createElement('div');
     card.className = 'company-card';
+    card.dataset.code = company.code;
 
     card.innerHTML = `
       <div class="company-header">
         <div class="company-name">${company.name}</div>
-        <button class="pf-btn ${inPf ? 'in-pf' : ''}" onclick="togglePortfolio('${company.code}')">${inPf ? '★' : '☆'}</button><button class="detail-btn" onclick="openDetail('${company.code}')">詳細 →</button>
+        <button class="pf-btn ${inPf ? 'in-pf' : ''}" onclick="togglePortfolio('${company.code}')">${inPf ? '★' : '☆'}</button><button class="detail-btn" onclick="openDetail('${company.code}')">詳細・最新株価 →</button>
       </div>
       <div class="company-code">証券コード：${company.code}${company.market ? `　${company.market}` : ''}${company.industry_name ? `　${company.industry_name}` : ''}</div>
       ${company.tse_unlisted ? '<div style="color:#e74c3c;font-size:0.8rem;margin:4px 0;padding:4px 8px;background:#fef0f0;border-radius:6px;border-left:3px solid #e74c3c">🔴 上場廃止の可能性あり（最新の東証上場リストに未掲載）</div>' : ''}
@@ -1099,7 +1125,7 @@ const sorted = [...displayData].sort((a, b) => {
           ${company.roic !== null ? `<div class="metric-item${hl(af.roic && company.roic !== null && company.roic >= af.roic)}" onclick="showHint('ROIC')"><span class="metric-label">ROIC 📖</span><span class="metric-value">${company.roic.toFixed(1)} %</span></div>` : ''}
           ${FINANCIAL_SECTORS.includes(company.industry_name) ? `<div class="metric-item" onclick="showHint('CF分析対象外')"><span class="metric-label">営業CF比率 📖</span><span class="metric-value" style="color:#aaa;font-size:0.8rem">対象外</span></div>` : (f.cf_ratio_y0 !== undefined && f.cf_ratio_y0 !== null) ? `<div class="metric-item${hl(af.cf && af.cf !== 'positive' && f.cf_ratio_y0 >= parseFloat(af.cf))}" onclick="showHint('営業CF比率')"><span class="metric-label">営業CF比率 📖</span><span class="metric-value">${f.cf_ratio_y0.toFixed(2)}</span></div>` : ''}
         </div>
-        <div class="financial-row" onclick="showHint('参考株価')" style="cursor:pointer"><span class="financial-label">参考株価 📖</span><span class="financial-value">${company.priceData ? company.priceData.price.toLocaleString() + ' 円（' + company.priceData.date + '）' : '不明'}</span></div>
+        <div class="financial-row" onclick="showHint('参考株価')" style="cursor:pointer"><span class="financial-label">参考株価 📖<span style="color:#aaa;font-size:0.75rem"> ※詳細ボタンで最新株価に更新</span></span><span class="financial-value">${company.priceData ? company.priceData.price.toLocaleString() + ' 円（' + company.priceData.date + '）' : '不明'}</span></div>
         <div class="financial-row"><span class="financial-label">発行済株式数</span><span class="financial-value">${formatShares(f.shares_issued)}</span></div>
       </div>
     `;
